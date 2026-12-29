@@ -24,6 +24,10 @@
 #include <linux/kernel.h>
 #include <linux/init.h>
 #include <linux/delay.h>
+#include <linux/gpio.h>
+#include <linux/of.h>
+#include <linux/slab.h>
+#include <linux/spi/spi.h>
 #include <video/mipi_display.h>
 
 #include "fbtft.h"
@@ -31,13 +35,78 @@
 #define DRVNAME		"fb_ili9341"
 #define WIDTH		240
 #define HEIGHT		320
+#define ILI9341_RDID4	0xD3
 #define TXBUFLEN	(4 * PAGE_SIZE)
 #define DEFAULT_GAMMA	"1F 1A 18 0A 0F 06 45 87 32 0A 07 02 07 05 00\n" \
 			"00 25 27 05 10 09 3A 78 4D 05 18 0D 38 3A 1F"
 
+/*
+ * Read ID4 (0xD3) to check if a panel is connected.
+ * This needs SDO(MISO), so set skip-detect if not wired.
+ */
+static int ili9341_detect(struct fbtft_par *par)
+{
+	struct spi_message m;
+	struct spi_transfer t[2];
+	u8 *buf;
+	int i, ret;
+	bool found = false;
+
+	if (!par->spi)
+		return 0;
+
+	buf = kzalloc(8, GFP_KERNEL);
+	if (!buf)
+		return -ENOMEM;
+
+	buf[0] = ILI9341_RDID4;
+
+	memset(t, 0, sizeof(t));
+	t[0].tx_buf = buf;
+	t[0].len = 1;
+	t[0].speed_hz = 2000000;
+	t[1].rx_buf = buf + 4;
+	t[1].len = 4;
+	t[1].speed_hz = 2000000;
+
+	spi_message_init(&m);
+	spi_message_add_tail(&t[0], &m);
+	spi_message_add_tail(&t[1], &m);
+
+	if (par->gpio.dc != -1)
+		gpio_set_value(par->gpio.dc, 0);
+
+	ret = spi_sync(par->spi, &m);
+	if (!ret) {
+		for (i = 4; i < 7; i++)
+			if (buf[i] == 0x93 && buf[i + 1] == 0x41)
+				found = true;
+		dev_dbg(par->info->device, "ID4: %02x %02x %02x %02x\n",
+			buf[4], buf[5], buf[6], buf[7]);
+	}
+	kfree(buf);
+
+	if (ret)
+		return ret;
+	return found ? 0 : -ENODEV;
+}
+
 static int init_display(struct fbtft_par *par)
 {
+	int ret;
+
 	par->fbtftops.reset(par);
+
+	if (!of_property_read_bool(par->info->device->of_node, "skip-detect")) {
+		ret = ili9341_detect(par);
+		if (ret == -ENODEV) {
+			dev_info(par->info->device,
+				 "no panel detected, not enabling\n");
+			return ret;
+		}
+		if (ret)
+			return ret;
+	}
 
 	/* startup sequence for MI0283QT-9A */
 	write_reg(par, MIPI_DCS_SOFT_RESET);
