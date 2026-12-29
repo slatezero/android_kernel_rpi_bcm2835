@@ -1,0 +1,98 @@
+/*
+ * Device Tree overlay for ILI9341 SPI displays with an ADS7846 compatible
+ * touch controller (e.g. generic 2.8" 240x320 modules)
+ */
+
+/dts-v1/;
+/plugin/;
+
+/ {
+	compatible = "brcm,bcm2835", "brcm,bcm2708", "brcm,bcm2709";
+
+	fragment@0 {
+		target = <&spi0>;
+		__overlay__ {
+			status = "okay";
+		};
+	};
+
+	fragment@1 {
+		target = <&spidev0>;
+		__overlay__ {
+			status = "disabled";
+		};
+	};
+
+	fragment@2 {
+		target = <&spidev1>;
+		__overlay__ {
+			status = "disabled";
+		};
+	};
+
+	fragment@3 {
+		target = <&gpio>;
+		__overlay__ {
+			ili9341_pins: ili9341_pins {
+				brcm,pins = <17 25 24 18>;
+				brcm,function = <0 1 1 1>;
+			};
+		};
+	};
+
+	fragment@4 {
+		target = <&spi0>;
+		__overlay__ {
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			ili9341: ili9341@0 {
+				compatible = "ilitek,ili9341";
+				reg = <0>;
+				pinctrl-names = "default";
+				pinctrl-0 = <&ili9341_pins>;
+
+				spi-max-frequency = <32000000>;
+				rotate = <270>;
+				bgr;
+				fps = <30>;
+				buswidth = <8>;
+				reset-gpios = <&gpio 25 0>;
+				dc-gpios = <&gpio 24 0>;
+				led-gpios = <&gpio 18 0>;
+				debug = <0>;
+			};
+
+			ili9341_ts: ili9341-ts@1 {
+				compatible = "ti,ads7846";
+				reg = <1>;
+
+				spi-max-frequency = <2000000>;
+				interrupts = <17 2>;
+				interrupt-parent = <&gpio>;
+				pendown-gpio = <&gpio 17 0>;
+				ti,x-plate-ohms = /bits/ 16 <60>;
+				ti,pressure-max = /bits/ 16 <255>;
+			};
+		};
+	};
+
+	__overrides__ {
+		speed =		<&ili9341>,"spi-max-frequency:0";
+		rotate =	<&ili9341>,"rotate:0";
+		fps =		<&ili9341>,"fps:0";
+		debug =		<&ili9341>,"debug:0";
+		skip_detect =	<&ili9341>,"skip-detect?";
+		xohms =		<&ili9341_ts>,"ti,x-plate-ohms;0";
+		swapxy =	<&ili9341_ts>,"ti,swap-xy?";
+		irq_pin =	<&ili9341_ts>,"interrupts:0",
+				<&ili9341_ts>,"pendown-gpio:4",
+				<&ili9341_pins>,"brcm,pins:0";
+		reset_pin =	<&ili9341>,"reset-gpios:4",
+				<&ili9341_pins>,"brcm,pins:4";
+		dc_pin =	<&ili9341>,"dc-gpios:4",
+				<&ili9341_pins>,"brcm,pins:8";
+		led_pin =	<&ili9341>,"led-gpios:4",
+				<&ili9341_pins>,"brcm,pins:12";
+	};
+};
